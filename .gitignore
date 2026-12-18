@@ -1,3 +1,4 @@
 node_modules/
-android/
+# Solo la carpeta android/ de la raíz (la genera CI). No ignorar resources/android.
+/android/
 *.apk

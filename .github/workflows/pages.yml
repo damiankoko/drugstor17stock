@@ -3,9 +3,8 @@
 # Requisito único: Settings → Pages → Source: "GitHub Actions".
 name: Deploy web
 
+# Manual: activá Pages (Settings → Pages → Source: GitHub Actions) y corrélo desde Actions.
 on:
-  push:
-    branches: [main]
   workflow_dispatch: {}
 
 permissions:
