@@ -1,0 +1,56 @@
+# Compila el APK en la nube de GitHub (gratis) cada vez que subís cambios.
+# Resultado: pestaña "Releases" del repo → PedidoScan.apk (descargable desde el celu).
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write   # necesario para publicar el APK en Releases
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24        # Capacitor CLI 9 exige Node >= 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21        # Capacitor 9 compila con Java 21
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Generar proyecto Android
+        run: |
+          [ -d android ] || npx cap add android
+          node scripts/patch-android.mjs
+          npx cap sync android
+
+      - name: Compilar APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+
+      - name: Guardar APK como artefacto
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk PedidoScan.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PedidoScan-apk
+          path: PedidoScan.apk
+
+      - name: Publicar en Releases (link fijo para el celu)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete apk-latest -y --cleanup-tag || true
+          gh release create apk-latest PedidoScan.apk \
+            --title "PedidoScan – último build" \
+            --notes "APK generado automáticamente desde ${{ github.sha }}."

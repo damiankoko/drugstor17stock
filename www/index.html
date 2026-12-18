@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>PedidoScan</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+/* ===== Tokens ===== */
+:root{
+  --bg:#0b1220; --surface:#121a2b; --surface2:#1a2438; --line:#25324b;
+  --text:#e8edf6; --muted:#8c99b3; --accent:#22c55e; --accent-ink:#04210f;
+  --warn:#f59e0b; --danger:#ef4444; --radius:14px;
+  --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:12px;padding:12px 14px;background:var(--surface2);min-height:44px}
+button.primary{background:var(--accent);color:var(--accent-ink);font-weight:700}
+button.ghost{background:transparent;border:1px solid var(--line)}
+button.danger{background:transparent;border:1px solid var(--danger);color:var(--danger)}
+button:disabled{opacity:.45}
+input,select,textarea{width:100%;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:44px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{flex:1}
+.muted{color:var(--muted);font-size:14px}
+.small{font-size:12px}
+h2{font-size:18px;margin:4px 0 12px}
+
+/* ===== Layout ===== */
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;
+  padding:12px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+header b{font-size:17px}
+.badge{background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:2px 10px;font-weight:700;font-size:14px}
+main{padding:14px 14px calc(90px + var(--safe-b))}
+section{display:none}
+section.active{display:block}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(4,1fr);
+  background:var(--surface);border-top:1px solid var(--line);padding-bottom:var(--safe-b)}
+nav.tabs button{background:none;border-radius:0;padding:10px 4px;font-size:12px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px}
+nav.tabs button.on{color:var(--accent)}
+nav.tabs svg{width:22px;height:22px}
+
+/* ===== Scanner ===== */
+.cam{position:relative;aspect-ratio:4/3;background:#000;border-radius:var(--radius);overflow:hidden}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.cam .reticle{position:absolute;left:10%;right:10%;top:32%;bottom:32%;border:2px solid rgba(255,255,255,.85);border-radius:10px;pointer-events:none}
+.cam .reticle::after{content:"";position:absolute;left:4%;right:4%;top:50%;height:2px;background:var(--danger);opacity:.8}
+.cam .placeholder{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:var(--muted);text-align:center;padding:20px}
+.cam.live .placeholder{display:none}
+.cam-ctl{display:flex;gap:8px;margin:10px 0}
+.cam-ctl button{flex:1}
+
+/* ===== Lists ===== */
+.list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.item{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px;display:flex;gap:10px;align-items:center}
+.item .info{flex:1;min-width:0}
+.item .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .meta{font-size:12px;color:var(--muted)}
+.item .qty{font-weight:800;font-size:18px;text-align:right;min-width:70px}
+.item .qty small{display:block;font-size:11px;font-weight:500;color:var(--muted)}
+.empty{text-align:center;color:var(--muted);padding:30px 10px}
+.toolbar{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:12px}
+
+/* ===== Bottom sheet ===== */
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:20;display:none}
+.sheet-bg.open{display:block}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--surface);border-radius:20px 20px 0 0;
+  padding:18px 16px calc(18px + var(--safe-b));transform:translateY(105%);transition:transform .18s ease-out;max-height:92vh;overflow:auto}
+.sheet.open{transform:none}
+.sheet .grip{width:40px;height:4px;background:var(--line);border-radius:4px;margin:-6px auto 12px}
+.prod-title{font-size:19px;font-weight:700;margin:0}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--surface2);border-radius:12px;padding:4px;gap:4px;margin:12px 0}
+.seg button{background:none;min-height:40px}
+.seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.stepper{display:grid;grid-template-columns:64px 1fr 64px;gap:8px;align-items:center}
+.stepper button{font-size:26px;font-weight:700;min-height:56px}
+.stepper input{text-align:center;font-size:28px;font-weight:800;min-height:56px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.chips button{flex:1;min-width:48px;padding:8px;min-height:38px}
+.hint{font-size:13px;color:var(--muted);margin-top:6px}
+#toast{position:fixed;left:50%;bottom:calc(84px + var(--safe-b));transform:translateX(-50%);background:#f8fafc;color:#0b1220;
+  padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<header>
+  <b>PedidoScan</b>
+  <span class="badge" id="hdrCount" title="Ítems en el pedido">0</span>
+</header>
+
+<main>
+  <!-- ========== ESCANEAR ========== -->
+  <section id="v-scan" class="active">
+    <div class="cam" id="cam">
+      <video id="video" playsinline muted></video>
+      <div class="reticle"></div>
+      <div class="placeholder">
+        <div>Tocá <b>Iniciar cámara</b> y apuntá al código de barras.</div>
+        <div class="small">También funciona con lectores Bluetooth/USB: escaneá en el campo de abajo.</div>
+      </div>
+    </div>
+    <div class="cam-ctl">
+      <button class="primary" id="btnCam">Iniciar cámara</button>
+      <button class="ghost" id="btnTorch" hidden>Linterna</button>
+    </div>
+    <form id="fSearch" autocomplete="off">
+      <div class="row">
+        <input id="qSearch" placeholder="Código o nombre del producto" enterkeyhint="search">
+        <button type="submit" style="flex:0 0 auto">Buscar</button>
+      </div>
+    </form>
+    <div class="list" id="searchResults"></div>
+    <h2 style="margin-top:18px">Últimos cargados</h2>
+    <div class="list" id="recent"></div>
+  </section>
+
+  <!-- ========== PEDIDO ========== -->
+  <section id="v-order">
+    <div class="card">
+      <label for="oProvider">Proveedor</label>
+      <input id="oProvider" list="providersList" placeholder="Ej: Distribuidora Norte">
+      <datalist id="providersList"></datalist>
+      <label for="oNotes">Notas</label>
+      <input id="oNotes" placeholder="Ej: entregar el martes a la mañana">
+    </div>
+    <div class="toolbar">
+      <button id="exPdf">PDF</button>
+      <button id="exXls">Excel</button>
+      <button id="exTxt">Texto</button>
+    </div>
+    <div class="muted" id="orderSummary"></div>
+    <div class="list" id="orderList"></div>
+    <div style="margin-top:16px" class="row">
+      <button class="danger" id="btnNewOrder">Vaciar pedido</button>
+    </div>
+  </section>
+
+  <!-- ========== PRODUCTOS ========== -->
+  <section id="v-products">
+    <div class="row">
+      <input id="qProducts" placeholder="Buscar en el catálogo" autocomplete="off">
+      <button style="flex:0 0 auto" class="primary" id="btnAddProduct">+ Nuevo</button>
+    </div>
+    <div class="muted small" style="margin-top:8px" id="catCount"></div>
+    <div class="list" id="productList"></div>
+  </section>
+
+  <!-- ========== AJUSTES ========== -->
+  <section id="v-settings">
+    <div class="card">
+      <h2>Mi negocio</h2>
+      <label for="sBusiness">Nombre del comercio (sale en el pedido)</label>
+      <input id="sBusiness" placeholder="Ej: Kiosco Don Pepe">
+      <label for="sLookup">Buscar productos nuevos en internet</label>
+      <select id="sLookup">
+        <option value="1">Sí — Open Food Facts (gratis)</option>
+        <option value="0">No — cargar siempre a mano</option>
+      </select>
+      <label for="sMode">Al escanear, pedir por</label>
+      <select id="sMode">
+        <option value="unit">Unidad</option>
+        <option value="pack">Pack / bulto</option>
+      </select>
+    </div>
+    <div class="card">
+      <h2>Importar lista de artículos</h2>
+      <p class="muted">Excel (.xlsx/.xls) o CSV. Detecta columnas como <i>Código / EAN</i>, <i>Descripción</i>, <i>Marca</i>, <i>Unidades por pack</i>.</p>
+      <input type="file" id="fileImport" accept=".csv,.xlsx,.xls,text/csv">
+      <div class="hint" id="importResult"></div>
+      <button class="ghost" id="btnTemplate" style="margin-top:10px;width:100%">Descargar planilla modelo</button>
+    </div>
+    <div class="card">
+      <h2>Copia de seguridad</h2>
+      <div class="row">
+        <button id="btnBackup">Exportar respaldo</button>
+        <button class="ghost" id="btnRestore">Restaurar</button>
+      </div>
+      <input type="file" id="fileRestore" accept=".json,application/json" hidden>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-v="v-scan" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8M18 8v8"/></svg>Escanear</button>
+  <button data-v="v-order"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5h10M9 12h10M9 19h10M4 5h.01M4 12h.01M4 19h.01"/></svg>Pedido</button>
+  <button data-v="v-products"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></svg>Productos</button>
+  <button data-v="v-settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</button>
+</nav>
+
+<!-- ===== Hoja: cantidad ===== -->
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheetQty" role="dialog" aria-label="Cantidad">
+  <div class="grip"></div>
+  <p class="prod-title" id="qName"></p>
+  <div class="muted small" id="qMeta"></div>
+  <div class="seg" id="qMode">
+    <button type="button" data-m="unit">Unidad</button>
+    <button type="button" data-m="pack">Pack</button>
+  </div>
+  <div class="stepper">
+    <button type="button" id="qMinus" aria-label="Restar">−</button>
+    <input id="qQty" type="number" inputmode="numeric" min="0" step="1" value="1" aria-label="Cantidad">
+    <button type="button" id="qPlus" aria-label="Sumar">+</button>
+  </div>
+  <div class="chips" id="qChips"></div>
+  <div id="qPackRow">
+    <label for="qPack">Unidades por pack</label>
+    <input id="qPack" type="number" inputmode="numeric" min="1" placeholder="Ej: 6, 12, 24">
+  </div>
+  <div class="hint" id="qHint"></div>
+  <div class="row" style="margin-top:14px">
+    <button type="button" class="ghost" id="qCancel">Cancelar</button>
+    <button type="button" class="primary" id="qOk">Agregar</button>
+  </div>
+  <button type="button" class="ghost" id="qEditProd" style="width:100%;margin-top:8px">Editar producto</button>
+</div>
+
+<!-- ===== Hoja: producto ===== -->
+<div class="sheet" id="sheetProd" role="dialog" aria-label="Producto">
+  <div class="grip"></div>
+  <h2 id="pTitle">Nuevo producto</h2>
+  <div class="hint" id="pHint"></div>
+  <label for="pCode">Código de barras</label>
+  <input id="pCode" inputmode="numeric" placeholder="Opcional si no tiene código">
+  <label for="pName">Descripción *</label>
+  <input id="pName" placeholder="Ej: Red Bull lata 250 ml">
+  <div class="row">
+    <div><label for="pBrand">Marca</label><input id="pBrand"></div>
+    <div><label for="pPack">Unid. por pack</label><input id="pPack" type="number" inputmode="numeric" min="1"></div>
+  </div>
+  <label for="pCat">Rubro</label>
+  <input id="pCat" list="catsList" placeholder="Ej: Bebidas, Golosinas, Cigarrillos">
+  <datalist id="catsList"></datalist>
+  <div class="row" style="margin-top:14px">
+    <button type="button" class="ghost" id="pCancel">Cancelar</button>
+    <button type="button" class="primary" id="pSave">Guardar</button>
+  </div>
+  <button type="button" class="danger" id="pDelete" style="width:100%;margin-top:8px" hidden>Borrar del catálogo</button>
+</div>
+
+<div id="toast"></div>
+
+<script src="vendor/zxing.min.js"></script>
+<script src="vendor/jspdf.min.js"></script>
+<script src="vendor/autotable.min.js"></script>
+<script src="vendor/xlsx.min.js"></script>
+<script>
+'use strict';
+/* ==========================================================================
+   PedidoScan — toma de pedidos por código de barras (kiosco / almacén)
+   Arquitectura: una sola página, sin backend. Estado en localStorage,
+   capa de "plataforma" que usa plugins nativos de Capacitor cuando corre
+   como APK y APIs web cuando corre en el navegador.
+   ========================================================================== */
+
+/* ---------- Utilidades ---------- */
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Normaliza texto para búsquedas sin tildes ni mayúsculas
+const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const today = () => new Date().toLocaleDateString('es-AR');
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
+
+function toast(msg, ms = 1800) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/* ---------- Persistencia (localStorage con try/catch: puede no estar disponible) ---------- */
+const Store = {
+  mem: {},
+  get(k, def) { try { const v = localStorage.getItem('ps.' + k); return v ? JSON.parse(v) : def; }
+                catch { return this.mem[k] ?? def; } },
+  set(k, v)   { this.mem[k] = v; try { localStorage.setItem('ps.' + k, JSON.stringify(v)); }
+                catch (e) { console.warn('storage', e); } },
+};
+
+/* ---------- Estado ---------- */
+// products: { [code]: {code,name,brand,packSize,category,updatedAt} }
+// order:    { items: { [code]: {qty, mode:'unit'|'pack'} }, provider, notes, order:[codes] }
+const S = {
+  products: Store.get('products', {}),
+  order: Store.get('order', { items: {}, seq: [], provider: '', notes: '' }),
+  settings: Store.get('settings', { business: '', lookup: '1', mode: 'unit' }),
+  providers: Store.get('providers', []),
+  recent: Store.get('recent', []),
+};
+const save = {
+  products: () => Store.set('products', S.products),
+  order: () => { Store.set('order', S.order); renderHeader(); },
+  settings: () => Store.set('settings', S.settings),
+  providers: () => Store.set('providers', S.providers),
+  recent: () => Store.set('recent', S.recent),
+};
+
+/* ---------- Validación de códigos EAN/UPC (dígito verificador) ----------
+   Evita guardar lecturas falsas de la cámara. Códigos internos o Code128 se aceptan tal cual. */
+function eanValid(code) {
+  if (!/^\d{8}$|^\d{12,14}$/.test(code)) return true; // no es EAN/UPC: no validamos
+  const d = code.split('').map(Number), check = d.pop();
+  const sum = d.reverse().reduce((a, n, i) => a + n * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+// UPC-A (12) a EAN-13 (prefijo 0) para que el mismo producto no quede duplicado
+const canonCode = (c) => { c = String(c).trim(); return /^\d{12}$/.test(c) ? '0' + c : c; };
+
+/* ==========================================================================
+   Plataforma: APK (Capacitor) vs navegador
+   ========================================================================== */
+const Native = {
+  is: () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()),
+  plugin: (n) => window.Capacitor?.Plugins?.[n],
+};
+
+const blobToBase64 = (blob) => new Promise((res, rej) => {
+  const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob);
+});
+
+/** Comparte un archivo: hoja nativa de Android (APK) → Web Share → descarga. */
+async function shareFile(blob, filename, mime) {
+  try {
+    if (Native.is()) {
+      const FS = Native.plugin('Filesystem'), Share = Native.plugin('Share');
+      const data = await blobToBase64(blob);
+      const { uri } = await FS.writeFile({ path: filename, data, directory: 'CACHE' });
+      await Share.share({ title: filename, files: [uri], dialogTitle: 'Enviar pedido' });
+      return;
+    }
+    const file = new File([blob], filename, { type: mime });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: filename });
+      return;
+    }
+  } catch (e) {
+    if (e && (e.name === 'AbortError' || /cancel/i.test(e.message || ''))) return; // el usuario canceló
+    console.warn('share', e);
+  }
+  download(blob, filename);
+}
+function download(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('Archivo descargado');
+}
+async function shareText(text) {
+  try {
+    if (Native.is()) { await Native.plugin('Share').share({ text, dialogTitle: 'Enviar pedido' }); return; }
+    if (navigator.share) { await navigator.share({ text }); return; }
+  } catch (e) { if (e && (e.name === 'AbortError' || /cancel/i.test(e.message || ''))) return; }
+  // Fallback: WhatsApp web + copia al portapapeles
+  try { await navigator.clipboard.writeText(text); toast('Pedido copiado'); } catch {}
+  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+}
+
+/* ==========================================================================
+   Feedback (beep + vibración) — confirma la lectura sin mirar la pantalla
+   ========================================================================== */
+let audioCtx;
+function beep(ok = true) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = ok ? 1650 : 420; g.gain.value = 0.08;
+    o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + (ok ? 0.09 : 0.25));
+  } catch {}
+  if (navigator.vibrate) navigator.vibrate(ok ? 60 : [80, 60, 80]);
+}
+
+/* ==========================================================================
+   Scanner: BarcodeDetector nativo (rápido) con fallback a ZXing (universal)
+   ========================================================================== */
+const Scanner = {
+  stream: null, track: null, detector: null, zx: null, timer: null,
+  paused: false, last: '', lastAt: 0, torchOn: false,
+  canvas: document.createElement('canvas'),
+
+  async start() {
+    if (!navigator.mediaDevices?.getUserMedia) { toast('Este dispositivo no permite usar la cámara'); return; }
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+    } catch (e) {
+      toast('Sin permiso de cámara. Revisá los permisos de la app.', 3500); return;
+    }
+    const v = $('#video'); v.srcObject = this.stream; await v.play().catch(() => {});
+    this.track = this.stream.getVideoTracks()[0];
+    // Autofoco continuo si el equipo lo soporta
+    try { await this.track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch {}
+    const caps = this.track.getCapabilities ? this.track.getCapabilities() : {};
+    $('#btnTorch').hidden = !caps.torch;
+    $('#cam').classList.add('live'); $('#btnCam').textContent = 'Detener cámara';
+
+    await this.initDecoder();
+    this.loop();
+  },
+
+  async initDecoder() {
+    const wanted = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'itf', 'code_39'];
+    if ('BarcodeDetector' in window) {
+      try {
+        const sup = await BarcodeDetector.getSupportedFormats();
+        const f = wanted.filter(x => sup.includes(x));
+        if (f.length) { this.detector = new BarcodeDetector({ formats: f }); return; }
+      } catch {}
+    }
+    // Fallback ZXing: leemos sólo la franja central (más rápido y menos falsos positivos)
+    const Z = window.ZXing;
+    const hints = new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8,
+      Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.ITF, Z.BarcodeFormat.CODE_39]);
+    hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    this.zx = new Z.MultiFormatReader(); this.zx.setHints(hints);
+  },
+
+  loop() {
+    const v = $('#video');
+    const tick = async () => {
+      if (!this.stream) return;
+      if (!this.paused && v.readyState >= 2) {
+        let code = null;
+        try {
+          if (this.detector) {
+            const r = await this.detector.detect(v);
+            if (r.length) code = r[0].rawValue;
+          } else if (this.zx) {
+            code = this.decodeZX(v);
+          }
+        } catch {}
+        if (code) this.onCode(code);
+      }
+      this.timer = setTimeout(tick, this.detector ? 120 : 220);
+    };
+    tick();
+  },
+
+  decodeZX(v) {
+    const Z = window.ZXing, w = v.videoWidth, h = v.videoHeight;
+    if (!w) return null;
+    const cw = Math.round(w * 0.8), ch = Math.round(h * 0.4); // ROI = retícula
+    const c = this.canvas; c.width = cw; c.height = ch;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(v, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, cw, ch);
+    try {
+      const src = new Z.HTMLCanvasElementLuminanceSource(c);
+      return this.zx.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(src))).getText();
+    } catch { return null; } finally { this.zx.reset(); }
+  },
+
+  onCode(raw) {
+    const code = canonCode(raw);
+    if (!eanValid(code)) return;                         // lectura dudosa: ignorar
+    const now = Date.now();
+    if (code === this.last && now - this.lastAt < 2500) return; // anti-rebote
+    this.last = code; this.lastAt = now;
+    beep(true);
+    handleCode(code);
+  },
+
+  async torch() {
+    if (!this.track) return;
+    this.torchOn = !this.torchOn;
+    try { await this.track.applyConstraints({ advanced: [{ torch: this.torchOn }] }); } catch { toast('Linterna no disponible'); }
+  },
+
+  stop() {
+    clearTimeout(this.timer);
+    this.stream?.getTracks().forEach(t => t.stop());
+    this.stream = null; this.track = null; this.torchOn = false;
+    $('#video').srcObject = null;
+    $('#cam').classList.remove('live'); $('#btnCam').textContent = 'Iniciar cámara'; $('#btnTorch').hidden = true;
+  },
+};
+
+/* ==========================================================================
+   Búsqueda online: Open Food Facts (base colaborativa, incluye productos 779…)
+   ========================================================================== */
+async function lookupOnline(code) {
+  if (S.settings.lookup !== '1' || !/^\d{8,14}$/.test(code)) return null;
+  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const url = `https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_es,brands,quantity,categories_tags`;
+    const r = await fetch(url, { signal: ctrl.signal });
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (j.status !== 1 || !j.product) return null;
+    const p = j.product;
+    const name = [p.product_name_es || p.product_name, p.quantity].filter(Boolean).join(' ').trim();
+    if (!name) return null;
+    return { name, brand: (p.brands || '').split(',')[0].trim() };
+  } catch { return null; } finally { clearTimeout(to); }
+}
+
+/* ==========================================================================
+   Flujo principal: llega un código → ¿está en catálogo? → cantidad
+   ========================================================================== */
+async function handleCode(code) {
+  Scanner.paused = true;
+  const p = S.products[code];
+  if (p) { openQty(code); return; }
+  toast('Producto nuevo — buscando…', 1200);
+  const found = await lookupOnline(code);
+  openProduct({ code, name: found?.name || '', brand: found?.brand || '' }, true,
+    found ? 'Encontrado en Open Food Facts. Revisá y guardá.' : 'No está en la base. Cargalo una vez y queda guardado.');
+}
+
+/* ---------- Hoja de cantidad ---------- */
+let qCtx = null; // { code, mode }
+function openQty(code) {
+  const p = S.products[code]; if (!p) return;
+  const it = S.order.items[code];
+  const mode = it?.mode || (p.packSize > 1 ? S.settings.mode : 'unit');
+  qCtx = { code, mode };
+  $('#qName').textContent = p.name;
+  $('#qMeta').textContent = [p.brand, p.category, code.startsWith('INT-') ? 'sin código' : code].filter(Boolean).join(' · ');
+  $('#qQty').value = it ? it.qty : 1;
+  $('#qPack').value = p.packSize || '';
+  $('#qOk').textContent = it ? 'Actualizar' : 'Agregar';
+  $('#qHint').textContent = it ? `Ya estaba en el pedido: ${fmtQty(it, p)}` : '';
+  setMode(mode);
+  openSheet('#sheetQty');
+}
+function setMode(m) {
+  qCtx.mode = m;
+  $$('#qMode button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  $('#qPackRow').style.display = m === 'pack' ? '' : 'none';
+  const chips = m === 'pack' ? [1, 2, 3, 4, 5, 10] : [1, 2, 3, 6, 12, 24];
+  $('#qChips').innerHTML = chips.map(n => `<button type="button" data-n="${n}">${n}</button>`).join('');
+}
+function commitQty() {
+  const { code, mode } = qCtx;
+  const qty = Math.max(0, Math.floor(Number($('#qQty').value) || 0));
+  const p = S.products[code];
+  if (mode === 'pack') {
+    const ps = Math.floor(Number($('#qPack').value) || 0);
+    if (ps > 0 && ps !== p.packSize) { p.packSize = ps; p.updatedAt = Date.now(); save.products(); }
+  }
+  if (qty === 0) { removeItem(code); }
+  else {
+    if (!S.order.items[code]) S.order.seq.push(code);
+    S.order.items[code] = { qty, mode };
+    save.order();
+    toast(`✓ ${fmtQty(S.order.items[code], p)} · ${p.name}`);
+  }
+  pushRecent(code);
+  closeSheets();
+  renderAll();
+}
+function removeItem(code) {
+  delete S.order.items[code];
+  S.order.seq = S.order.seq.filter(c => c !== code);
+  save.order();
+}
+function fmtQty(it, p) {
+  if (it.mode === 'pack') return `${it.qty} pack${it.qty > 1 ? 's' : ''}${p?.packSize ? ' x' + p.packSize : ''}`;
+  return `${it.qty} u.`;
+}
+const totalUnits = (it, p) => it.mode === 'pack' ? (p?.packSize ? it.qty * p.packSize : null) : it.qty;
+
+function pushRecent(code) {
+  S.recent = [code, ...S.recent.filter(c => c !== code)].slice(0, 15); save.recent();
+}
+
+/* ---------- Hoja de producto (alta / edición) ---------- */
+let pCtx = null; // { isNew, origCode, thenQty }
+function openProduct(p, thenQty, hint = '') {
+  const existing = p.code && S.products[p.code];
+  pCtx = { isNew: !existing, origCode: p.code || '', thenQty };
+  $('#pTitle').textContent = existing ? 'Editar producto' : 'Nuevo producto';
+  $('#pHint').textContent = hint;
+  $('#pCode').value = p.code?.startsWith('INT-') ? '' : (p.code || '');
+  $('#pName').value = p.name || ''; $('#pBrand').value = p.brand || '';
+  $('#pPack').value = p.packSize || ''; $('#pCat').value = p.category || '';
+  $('#pDelete').hidden = !existing;
+  $('#catsList').innerHTML = [...new Set(Object.values(S.products).map(x => x.category).filter(Boolean))]
+    .map(c => `<option value="${esc(c)}">`).join('');
+  openSheet('#sheetProd');
+  setTimeout(() => (p.name ? $('#pPack') : $('#pName')).focus(), 200);
+}
+function saveProduct() {
+  const name = $('#pName').value.trim();
+  if (!name) { toast('Falta la descripción'); $('#pName').focus(); return; }
+  let code = canonCode($('#pCode').value.trim());
+  if (code && !eanValid(code)) { toast('El código no parece válido (dígito verificador)'); return; }
+  if (!code) code = pCtx.origCode || ('INT-' + Date.now().toString(36).toUpperCase());
+  // Si cambió el código, migramos producto e ítem del pedido
+  if (pCtx.origCode && pCtx.origCode !== code && S.products[pCtx.origCode]) {
+    delete S.products[pCtx.origCode];
+    if (S.order.items[pCtx.origCode]) {
+      S.order.items[code] = S.order.items[pCtx.origCode]; delete S.order.items[pCtx.origCode];
+      S.order.seq = S.order.seq.map(c => c === pCtx.origCode ? code : c); save.order();
+    }
+  }
+  S.products[code] = {
+    code, name, brand: $('#pBrand').value.trim(),
+    packSize: Math.floor(Number($('#pPack').value) || 0) || null,
+    category: $('#pCat').value.trim(), updatedAt: Date.now(),
+  };
+  save.products();
+  if (pCtx.thenQty) openQty(code);              // pasa directo a la cantidad, sin cerrar
+  else { closeSheets(); toast('Producto guardado'); renderAll(); }
+}
+function deleteProduct() {
+  const code = pCtx.origCode;
+  if (!code || !confirm('¿Borrar este producto del catálogo?')) return;
+  delete S.products[code]; save.products();
+  removeItem(code); closeSheets(); renderAll(); toast('Producto borrado');
+}
+
+/* ---------- Sheets ---------- */
+// Cada hoja abierta agrega una entrada al historial: el botón "atrás" de Android la cierra
+let ignorePop = false;
+function openSheet(sel) {
+  $$('.sheet').forEach(s => s.classList.remove('open')); $(sel).classList.add('open'); $('#sheetBg').classList.add('open');
+  if (!history.state?.sheet) history.pushState({ sheet: 1 }, '');
+}
+function hideSheets() {
+  $$('.sheet').forEach(s => s.classList.remove('open')); $('#sheetBg').classList.remove('open');
+  setTimeout(() => { Scanner.paused = false; }, 400);
+}
+function closeSheets() {
+  hideSheets();
+  if (history.state?.sheet) { ignorePop = true; history.back(); }
+}
+window.addEventListener('popstate', () => { if (ignorePop) { ignorePop = false; return; } if ($('.sheet.open')) hideSheets(); });
+
+/* ==========================================================================
+   Búsqueda manual / lector externo
+   ========================================================================== */
+function searchProducts(q, limit = 50) {
+  const nq = norm(q).trim(); if (!nq) return [];
+  const terms = nq.split(/\s+/);
+  const out = [];
+  for (const p of Object.values(S.products)) {
+    const hay = norm(`${p.name} ${p.brand} ${p.category} ${p.code}`);
+    if (terms.every(t => hay.includes(t))) { out.push(p); if (out.length >= limit) break; }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+function onSearchSubmit(e) {
+  e.preventDefault();
+  const q = $('#qSearch').value.trim(); if (!q) return;
+  // Si parece un código de barras (lector Bluetooth/USB o tipeado), va directo
+  if (/^\d{6,14}$/.test(q)) { $('#qSearch').value = ''; $('#searchResults').innerHTML = ''; handleCode(canonCode(q)); return; }
+  renderSearch(q);
+}
+function renderSearch(q) {
+  const res = searchProducts(q);
+  $('#searchResults').innerHTML = res.length ? res.map(itemHTML).join('')
+    : `<div class="empty">Sin resultados. <button class="ghost" data-new="${esc(q)}">Crear "${esc(q)}"</button></div>`;
+}
+
+/* ==========================================================================
+   Render
+   ========================================================================== */
+function itemHTML(p) {
+  const it = S.order.items[p.code];
+  return `<div class="item" data-code="${esc(p.code)}">
+    <div class="info"><div class="name">${esc(p.name)}</div>
+      <div class="meta">${esc([p.brand, p.packSize ? 'x' + p.packSize : '', p.code.startsWith('INT-') ? 'sin código' : p.code].filter(Boolean).join(' · '))}</div></div>
+    <div class="qty">${it ? esc(fmtQty(it, p)) : '<span class="muted">+</span>'}</div></div>`;
+}
+function renderHeader() { $('#hdrCount').textContent = S.order.seq.length; }
+function renderRecent() {
+  const list = S.recent.map(c => S.products[c]).filter(Boolean);
+  $('#recent').innerHTML = list.length ? list.map(itemHTML).join('') : '<div class="empty">Todavía no escaneaste nada.</div>';
+}
+function renderOrder() {
+  $('#oProvider').value = S.order.provider || ''; $('#oNotes').value = S.order.notes || '';
+  $('#providersList').innerHTML = S.providers.map(p => `<option value="${esc(p)}">`).join('');
+  const rows = S.order.seq.map(c => ({ p: S.products[c], it: S.order.items[c], c })).filter(r => r.it);
+  const packs = rows.filter(r => r.it.mode === 'pack').reduce((a, r) => a + r.it.qty, 0);
+  const units = rows.filter(r => r.it.mode === 'unit').reduce((a, r) => a + r.it.qty, 0);
+  $('#orderSummary').textContent = rows.length ? `${rows.length} artículos · ${packs} packs · ${units} unidades sueltas` : '';
+  $('#orderList').innerHTML = rows.length ? rows.map(r => r.p ? itemHTML(r.p) : '').join('')
+    : '<div class="empty">El pedido está vacío. Escaneá productos para empezar.</div>';
+  ['#exPdf', '#exXls', '#exTxt'].forEach(s => $(s).disabled = !rows.length);
+}
+function renderProducts() {
+  const q = $('#qProducts').value;
+  const all = Object.values(S.products);
+  $('#catCount').textContent = `${all.length} productos en el catálogo`;
+  const list = q ? searchProducts(q, 200) : all.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 100);
+  $('#productList').innerHTML = list.length ? list.map(itemHTML).join('')
+    : '<div class="empty">Sin productos. Escaneá, cargá a mano o importá tu lista en Ajustes.</div>';
+}
+function renderSettings() {
+  $('#sBusiness').value = S.settings.business || ''; $('#sLookup').value = S.settings.lookup; $('#sMode').value = S.settings.mode;
+}
+function renderAll() { renderHeader(); renderRecent(); renderOrder(); renderProducts(); }
+
+/* ==========================================================================
+   Exportación del pedido
+   ========================================================================== */
+function orderRows() {
+  return S.order.seq.filter(c => S.order.items[c]).map((c, i) => {
+    const p = S.products[c] || { name: c }, it = S.order.items[c];
+    return { n: i + 1, code: c.startsWith('INT-') ? '' : c, name: p.name, brand: p.brand || '',
+      qty: it.qty, tipo: it.mode === 'pack' ? 'Pack' + (p.packSize ? ' x' + p.packSize : '') : 'Unidad',
+      units: totalUnits(it, p) };
+  });
+}
+const fileBase = () => `Pedido_${(S.order.provider || 'proveedor').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '_')}_${stamp()}`;
+function rememberProvider() {
+  const p = (S.order.provider || '').trim();
+  if (p && !S.providers.includes(p)) { S.providers.unshift(p); S.providers = S.providers.slice(0, 30); save.providers(); }
+}
+
+function buildText() {
+  const rows = orderRows(), s = S.settings, o = S.order;
+  const lines = [
+    `*PEDIDO${s.business ? ' – ' + s.business : ''}*`,
+    o.provider ? `Proveedor: ${o.provider}` : null,
+    `Fecha: ${today()}`, '',
+    ...rows.map(r => `• ${r.qty} ${r.tipo === 'Unidad' ? 'u.' : r.tipo.toLowerCase()} — ${r.name}${r.code ? ` (${r.code})` : ''}`),
+    '', `Total: ${rows.length} artículos`,
+    o.notes ? `Notas: ${o.notes}` : null,
+  ];
+  return lines.filter(l => l !== null).join('\n');
+}
+
+async function exportPDF() {
+  rememberProvider();
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const s = S.settings, o = S.order, rows = orderRows();
+  doc.setFontSize(16); doc.text('Nota de pedido', 14, 16);
+  doc.setFontSize(10);
+  const head = [s.business && `Comercio: ${s.business}`, o.provider && `Proveedor: ${o.provider}`, `Fecha: ${today()}`].filter(Boolean);
+  head.forEach((t, i) => doc.text(t, 14, 24 + i * 5));
+  const startY = 26 + head.length * 5;
+  const opts = {
+    startY,
+    head: [['#', 'Código', 'Producto', 'Cant.', 'Tipo', 'Total u.']],
+    body: rows.map(r => [r.n, r.code, r.name + (r.brand ? ` (${r.brand})` : ''), r.qty, r.tipo, r.units ?? '']),
+    styles: { fontSize: 9, cellPadding: 2 },
+    headStyles: { fillColor: [11, 18, 32] },
+    columnStyles: { 0: { cellWidth: 8 }, 1: { cellWidth: 30 }, 3: { halign: 'right', cellWidth: 14 }, 4: { cellWidth: 22 }, 5: { halign: 'right', cellWidth: 16 } },
+  };
+  // autotable v5 expone autoTable() global; versiones viejas lo agregan como método del doc
+  const autoTable = window.jspdf_autotable?.autoTable || window.autoTable;
+  if (typeof autoTable === 'function') autoTable(doc, opts);
+  else if (typeof doc.autoTable === 'function') doc.autoTable(opts);
+  else throw new Error('autotable no cargó');
+  const y = (doc.lastAutoTable?.finalY || startY) + 8;
+  doc.text(`Total: ${rows.length} artículos`, 14, y);
+  if (o.notes) doc.text(doc.splitTextToSize(`Notas: ${o.notes}`, 180), 14, y + 6);
+  await shareFile(doc.output('blob'), fileBase() + '.pdf', 'application/pdf');
+}
+
+async function exportXLSX() {
+  rememberProvider();
+  const s = S.settings, o = S.order, rows = orderRows();
+  const aoa = [
+    ['Nota de pedido'],
+    ['Comercio', s.business || ''], ['Proveedor', o.provider || ''], ['Fecha', today()], [],
+    ['#', 'Código', 'Producto', 'Marca', 'Cantidad', 'Tipo', 'Total unidades'],
+    ...rows.map(r => [r.n, r.code, r.name, r.brand, r.qty, r.tipo, r.units ?? '']),
+    [], ['Notas', o.notes || ''],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{ wch: 4 }, { wch: 16 }, { wch: 40 }, { wch: 16 }, { wch: 10 }, { wch: 12 }, { wch: 14 }];
+  // Códigos como texto para que Excel no los convierta a notación científica
+  rows.forEach((r, i) => { const ref = XLSX.utils.encode_cell({ r: 6 + i, c: 1 }); if (ws[ref]) ws[ref].t = 's'; });
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Pedido');
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  await shareFile(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    fileBase() + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+async function exportText() { rememberProvider(); await shareText(buildText()); }
+
+/* ==========================================================================
+   Importación de listas (CSV / Excel) — mapeo flexible de columnas
+   ========================================================================== */
+const COLS = {
+  code: ['codigo de barras', 'cod barras', 'codigo', 'ean', 'barra', 'barras', 'cod', 'sku', 'upc'],
+  name: ['descripcion', 'producto', 'nombre', 'articulo', 'detalle', 'item'],
+  brand: ['marca'],
+  pack: ['unidades por pack', 'unid por pack', 'unid x pack', 'u x bulto', 'unidades', 'pack', 'bulto', 'presentacion'],
+  category: ['rubro', 'categoria', 'familia', 'seccion'],
+};
+function mapHeader(headers) {
+  const h = headers.map(norm), idx = {};
+  for (const [k, names] of Object.entries(COLS))
+    for (const n of names) { const i = h.findIndex((x, j) => x.includes(n) && !Object.values(idx).includes(j)); if (i >= 0) { idx[k] = i; break; } }
+  return idx;
+}
+async function importFile(file) {
+  if (file.size > 15 * 1024 * 1024) { toast('Archivo demasiado grande (máx. 15 MB)'); return; }
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    // raw:true → los códigos guardados como número llegan como número (no "7,79E+12")
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: true })
+      .map(r => r.map(v => typeof v === 'number' && Number.isInteger(v) ? String(v) : String(v ?? '')));
+    // La fila de encabezado es la primera que tenga una columna de descripción reconocible
+    const hi = rows.findIndex(r => mapHeader(r).name !== undefined);
+    if (hi < 0) { $('#importResult').textContent = 'No encontré una columna de descripción/producto.'; return; }
+    const idx = mapHeader(rows[hi]);
+    let added = 0, updated = 0, skipped = 0;
+    for (const r of rows.slice(hi + 1)) {
+      const name = String(r[idx.name] ?? '').trim(); if (!name) { skipped++; continue; }
+      let code = idx.code !== undefined ? canonCode(String(r[idx.code] ?? '').replace(/\.0+$/, '').replace(/\s/g, '')) : '';
+      if (code && !/^[\w-]+$/.test(code)) code = '';
+      if (!code) code = 'INT-' + norm(name).replace(/[^a-z0-9]+/g, '-').slice(0, 40);
+      const packN = idx.pack !== undefined ? parseInt(String(r[idx.pack]).replace(/\D+/g, ''), 10) : NaN;
+      const prev = S.products[code];
+      S.products[code] = {
+        ...(prev || {}), code, name,
+        brand: idx.brand !== undefined ? String(r[idx.brand]).trim() : (prev?.brand || ''),
+        packSize: packN > 0 && packN < 1000 ? packN : (prev?.packSize || null),
+        category: idx.category !== undefined ? String(r[idx.category]).trim() : (prev?.category || ''),
+        updatedAt: Date.now(),
+      };
+      prev ? updated++ : added++;
+    }
+    save.products(); renderAll();
+    $('#importResult').textContent = `Listo: ${added} nuevos, ${updated} actualizados${skipped ? `, ${skipped} filas vacías` : ''}.`;
+  } catch (e) {
+    console.error(e); $('#importResult').textContent = 'No pude leer el archivo. ¿Es un Excel o CSV válido?';
+  }
+}
+function downloadTemplate() {
+  const ws = XLSX.utils.aoa_to_sheet([['Codigo', 'Descripcion', 'Marca', 'Unidades por pack', 'Rubro'],
+    ['', 'Ejemplo: Agua mineral 500 ml', 'Marca', 12, 'Bebidas']]);
+  ws['!cols'] = [{ wch: 16 }, { wch: 40 }, { wch: 16 }, { wch: 18 }, { wch: 14 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Productos');
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  shareFile(new Blob([buf]), 'Planilla_productos.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+/* ---------- Respaldo ---------- */
+function backup() {
+  const data = { app: 'PedidoScan', v: 1, at: new Date().toISOString(), products: S.products, settings: S.settings, providers: S.providers };
+  shareFile(new Blob([JSON.stringify(data)], { type: 'application/json' }), `Respaldo_PedidoScan_${stamp()}.json`, 'application/json');
+}
+async function restore(file) {
+  try {
+    const d = JSON.parse(await file.text());
+    if (d.app !== 'PedidoScan' || typeof d.products !== 'object') throw new Error('formato');
+    if (!confirm(`Se van a combinar ${Object.keys(d.products).length} productos con tu catálogo. ¿Seguir?`)) return;
+    Object.assign(S.products, d.products); save.products();
+    if (Array.isArray(d.providers)) { S.providers = [...new Set([...S.providers, ...d.providers])]; save.providers(); }
+    renderAll(); toast('Respaldo restaurado');
+  } catch { toast('El archivo no es un respaldo válido'); }
+}
+
+/* ==========================================================================
+   Eventos
+   ========================================================================== */
+// Navegación
+$$('nav.tabs button').forEach(b => b.onclick = () => {
+  $$('nav.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  $$('section').forEach(s => s.classList.toggle('active', s.id === b.dataset.v));
+  if (b.dataset.v !== 'v-scan' && Scanner.stream) Scanner.stop(); // ahorra batería
+  if (b.dataset.v === 'v-products') renderProducts();
+  if (b.dataset.v === 'v-order') renderOrder();
+  if (b.dataset.v === 'v-settings') renderSettings();
+  window.scrollTo(0, 0);
+});
+
+// Scanner
+$('#btnCam').onclick = () => Scanner.stream ? Scanner.stop() : Scanner.start();
+$('#btnTorch').onclick = () => Scanner.torch();
+$('#fSearch').onsubmit = onSearchSubmit;
+$('#qSearch').oninput = (e) => { const q = e.target.value; if (!/^\d+$/.test(q)) renderSearch(q); if (!q) $('#searchResults').innerHTML = ''; };
+
+// Clicks en ítems (delegación)
+document.addEventListener('click', (e) => {
+  const nw = e.target.closest('[data-new]');
+  if (nw) { openProduct({ name: nw.dataset.new }, true); return; }
+  const it = e.target.closest('.item[data-code]');
+  if (it) {
+    const inProducts = !!e.target.closest('#productList');
+    inProducts ? openProduct(S.products[it.dataset.code], false) : openQty(it.dataset.code);
+  }
+});
+
+// Hoja de cantidad
+$('#qMode').onclick = (e) => { const b = e.target.closest('button'); if (b) setMode(b.dataset.m); };
+$('#qMinus').onclick = () => { $('#qQty').value = Math.max(0, (+$('#qQty').value || 0) - 1); };
+$('#qPlus').onclick = () => { $('#qQty').value = (+$('#qQty').value || 0) + 1; };
+$('#qChips').onclick = (e) => { const b = e.target.closest('button'); if (b) { $('#qQty').value = b.dataset.n; commitQty(); } };
+$('#qQty').onkeydown = (e) => { if (e.key === 'Enter') commitQty(); };
+$('#qQty').onfocus = (e) => e.target.select();
+$('#qOk').onclick = commitQty;
+$('#qCancel').onclick = () => closeSheets();
+$('#qEditProd').onclick = () => openProduct(S.products[qCtx.code], true);
+$('#sheetBg').onclick = () => closeSheets();
+
+// Hoja de producto
+$('#pSave').onclick = saveProduct;
+$('#pCancel').onclick = () => closeSheets();
+$('#pDelete').onclick = deleteProduct;
+
+// Productos
+$('#qProducts').oninput = renderProducts;
+$('#btnAddProduct').onclick = () => openProduct({}, false);
+
+// Pedido
+$('#oProvider').onchange = (e) => { S.order.provider = e.target.value.trim(); save.order(); };
+$('#oNotes').onchange = (e) => { S.order.notes = e.target.value.trim(); save.order(); };
+$('#exPdf').onclick = () => exportPDF().catch(err => { console.error(err); toast('Error al generar el PDF'); });
+$('#exXls').onclick = () => exportXLSX().catch(err => { console.error(err); toast('Error al generar el Excel'); });
+$('#exTxt').onclick = exportText;
+$('#btnNewOrder').onclick = () => {
+  if (!S.order.seq.length || !confirm('¿Vaciar el pedido actual? El catálogo no se borra.')) return;
+  S.order = { items: {}, seq: [], provider: S.order.provider, notes: '' }; save.order(); renderAll();
+};
+
+// Ajustes
+$('#sBusiness').onchange = (e) => { S.settings.business = e.target.value.trim(); save.settings(); };
+$('#sLookup').onchange = (e) => { S.settings.lookup = e.target.value; save.settings(); };
+$('#sMode').onchange = (e) => { S.settings.mode = e.target.value; save.settings(); };
+$('#fileImport').onchange = (e) => { const f = e.target.files[0]; if (f) importFile(f); e.target.value = ''; };
+$('#btnTemplate').onclick = downloadTemplate;
+$('#btnBackup').onclick = backup;
+$('#btnRestore').onclick = () => $('#fileRestore').click();
+$('#fileRestore').onchange = (e) => { const f = e.target.files[0]; if (f) restore(f); e.target.value = ''; };
+
+document.addEventListener('visibilitychange', () => { if (document.hidden && Scanner.stream) Scanner.stop(); });
+
+// PWA: service worker sólo cuando se sirve por http(s) propio (no en el APK)
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !Native.is() && document.querySelector('link[rel=manifest]')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+renderAll();
+</script>
+</body>
+</html>
