@@ -172,6 +172,12 @@ nav.tabs svg{width:22px;height:22px}
       </select>
     </div>
     <div class="card">
+      <h2>Base de productos de Argentina</h2>
+      <p class="muted">Descarga los productos argentinos de Open Food Facts (base colaborativa y gratuita) para reconocerlos al escanear, incluso sin internet. Tarda varios minutos y se puede pausar. No incluye todos los productos del mercado: lo que falte lo cargás una vez.</p>
+      <button class="primary" id="btnBase" style="width:100%">Descargar base</button>
+      <div class="hint" id="baseStatus"></div>
+    </div>
+    <div class="card">
       <h2>Importar lista de artículos</h2>
       <p class="muted">Excel (.xlsx/.xls) o CSV. Detecta columnas como <i>Código / EAN</i>, <i>Descripción</i>, <i>Marca</i>, <i>Unidades por pack</i>.</p>
       <input type="file" id="fileImport" accept=".csv,.xlsx,.xls,text/csv">
@@ -489,33 +495,128 @@ const Scanner = {
 /* ==========================================================================
    Búsqueda online: Open Food Facts (base colaborativa, incluye productos 779…)
    ========================================================================== */
+// En el APK, CapacitorHttp (capacitor.config.json) hace que fetch salga por la red nativa:
+// sin bloqueos CORS del WebView. En el navegador, fetch normal.
+const OFF = 'https://world.openfoodfacts.org';
+const OFF_HEADERS = { 'User-Agent': 'PedidoScan/1.0 (Android; kioscos AR)' }; // OFF pide identificar la app
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+/** Normaliza un producto de OFF a nuestro formato mínimo. */
+function offToProduct(p) {
+  const name = [p.product_name_es || p.product_name, p.quantity].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  if (!name || !p.code) return null;
+  return { code: canonCode(p.code), name, brand: (p.brands || '').split(',')[0].trim() };
+}
+
+/** Busca un código en OFF. Devuelve {status:'found'|'notfound'|'error', product?}. */
 async function lookupOnline(code) {
-  if (S.settings.lookup !== '1' || !/^\d{8,14}$/.test(code)) return null;
-  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 5000);
+  if (S.settings.lookup !== '1' || !/^\d{8,14}$/.test(code)) return { status: 'off' };
   try {
-    const url = `https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_es,brands,quantity,categories_tags`;
-    const r = await fetch(url, { signal: ctrl.signal });
-    if (!r.ok) return null;
+    const r = await withTimeout(fetch(`${OFF}/api/v2/product/${code}.json?fields=code,product_name,product_name_es,brands,quantity`,
+      { headers: OFF_HEADERS }), 10000);
+    if (r.status === 404) return { status: 'notfound' };
+    if (!r.ok) return { status: 'error' };
     const j = await r.json();
-    if (j.status !== 1 || !j.product) return null;
-    const p = j.product;
-    const name = [p.product_name_es || p.product_name, p.quantity].filter(Boolean).join(' ').trim();
-    if (!name) return null;
-    return { name, brand: (p.brands || '').split(',')[0].trim() };
-  } catch { return null; } finally { clearTimeout(to); }
+    const prod = j.status === 1 && j.product ? offToProduct({ ...j.product, code }) : null;
+    return prod ? { status: 'found', product: prod } : { status: 'notfound' };
+  } catch (e) { console.warn('OFF', e); return { status: 'error' }; }
 }
 
 /* ==========================================================================
-   Flujo principal: llega un código → ¿está en catálogo? → cantidad
+   Base local de Argentina (IndexedDB): se descarga una vez y funciona offline.
+   Separada del catálogo propio para no mezclar 20.000+ productos con los tuyos.
+   ========================================================================== */
+const IDB = {
+  _db: null,
+  open() {
+    return this._db ||= new Promise((res, rej) => {
+      const r = indexedDB.open('pedidoscan', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('base', { keyPath: 'code' });
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  },
+  async get(code) {
+    try { const db = await this.open();
+      return await new Promise(res => { const q = db.transaction('base').objectStore('base').get(code);
+        q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); });
+    } catch { return null; }
+  },
+  async putMany(items) {
+    const db = await this.open();
+    return new Promise((res, rej) => { const tx = db.transaction('base', 'readwrite'), st = tx.objectStore('base');
+      items.forEach(i => st.put(i)); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+  },
+  async count() {
+    try { const db = await this.open();
+      return await new Promise(res => { const q = db.transaction('base').objectStore('base').count();
+        q.onsuccess = () => res(q.result); q.onerror = () => res(0); });
+    } catch { return 0; }
+  },
+};
+
+/** Descarga paginada respetando el límite de OFF (10 búsquedas/min → 1 cada 7 s). Reanudable. */
+const BaseDL = {
+  running: false, stop: false, PAGE: 1000,
+  async start() {
+    if (this.running) { this.stop = true; return; }
+    this.running = true; this.stop = false; renderBase();
+    let page = (S.settings.basePage || 0) + 1, total = S.settings.baseTotal || 0, fails = 0;
+    while (!this.stop) {
+      try {
+        const url = `${OFF}/api/v2/search?countries_tags_en=argentina&fields=code,product_name,product_name_es,brands,quantity` +
+                    `&sort_by=created_t&page_size=${this.PAGE}&page=${page}`;
+        const r = await withTimeout(fetch(url, { headers: OFF_HEADERS }), 60000);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        total = j.count || total;
+        const items = (j.products || []).map(offToProduct).filter(p => p && /^\d{8,14}$/.test(p.code));
+        if (items.length) await IDB.putMany(items);
+        S.settings.basePage = page; S.settings.baseTotal = total; save.settings();
+        fails = 0;
+        renderBase(Math.min(100, Math.round(page * (j.page_size || this.PAGE) / Math.max(total, 1) * 100)));
+        if (!j.products?.length || page * (j.page_size || this.PAGE) >= total) { S.settings.baseDone = true; save.settings(); break; }
+        page++;
+        await sleep(7000);
+      } catch (e) {
+        console.warn('BaseDL', e);
+        if (++fails >= 3) { toast('Se cortó la descarga. Tocá "Continuar" más tarde.', 3500); break; }
+        await sleep(30000);
+      }
+    }
+    this.running = false; renderBase();
+    if (S.settings.baseDone) toast('Base de Argentina descargada ✓');
+  },
+};
+async function renderBase(pct) {
+  const btn = $('#btnBase'); if (!btn) return;
+  const n = await IDB.count();
+  const s = S.settings;
+  btn.textContent = BaseDL.running ? 'Pausar descarga' : s.baseDone ? 'Actualizar base' : s.basePage ? 'Continuar descarga' : 'Descargar base';
+  $('#baseStatus').textContent = (n ? `${n.toLocaleString('es-AR')} productos guardados` : 'Todavía no descargaste la base.') +
+    (BaseDL.running ? ` · descargando${pct != null ? ' ' + pct + '%' : '…'} (dejá la app abierta)` : '');
+}
+
+/* ==========================================================================
+   Flujo principal: catálogo propio → base Argentina → internet → alta manual
    ========================================================================== */
 async function handleCode(code) {
   Scanner.paused = true;
-  const p = S.products[code];
-  if (p) { openQty(code); return; }
-  toast('Producto nuevo — buscando…', 1200);
-  const found = await lookupOnline(code);
-  openProduct({ code, name: found?.name || '', brand: found?.brand || '' }, true,
-    found ? 'Encontrado en Open Food Facts. Revisá y guardá.' : 'No está en la base. Cargalo una vez y queda guardado.');
+  if (S.products[code]) { openQty(code); return; }
+  const base = await IDB.get(code);
+  if (base) {                                   // conocido: pasa a tu catálogo y directo a cantidad
+    S.products[code] = { ...base, packSize: null, category: '', updatedAt: Date.now() };
+    save.products(); openQty(code); return;
+  }
+  toast('Producto nuevo — buscando en internet…', 1500);
+  const res = await lookupOnline(code);
+  const hints = {
+    found: 'Encontrado en Open Food Facts. Revisá y guardá.',
+    notfound: 'No está en la base colaborativa. Cargalo una vez y queda guardado.',
+    error: 'No pude consultar internet (sin señal o servicio lento). Cargalo a mano.',
+    off: 'Producto nuevo. Cargalo una vez y queda guardado.',
+  };
+  openProduct({ code, name: res.product?.name || '', brand: res.product?.brand || '' }, true, hints[res.status]);
 }
 
 /* ---------- Hoja de cantidad ---------- */
@@ -869,7 +970,7 @@ $$('nav.tabs button').forEach(b => b.onclick = () => {
   if (b.dataset.v !== 'v-scan' && Scanner.stream) Scanner.stop(); // ahorra batería
   if (b.dataset.v === 'v-products') renderProducts();
   if (b.dataset.v === 'v-order') renderOrder();
-  if (b.dataset.v === 'v-settings') renderSettings();
+  if (b.dataset.v === 'v-settings') { renderSettings(); renderBase(); }
   window.scrollTo(0, 0);
 });
 
@@ -928,6 +1029,10 @@ $('#sLookup').onchange = (e) => { S.settings.lookup = e.target.value; save.setti
 $('#sMode').onchange = (e) => { S.settings.mode = e.target.value; save.settings(); };
 $('#fileImport').onchange = (e) => { const f = e.target.files[0]; if (f) importFile(f); e.target.value = ''; };
 $('#btnTemplate').onclick = downloadTemplate;
+$('#btnBase').onclick = () => {
+  if (S.settings.baseDone && !BaseDL.running) { S.settings.basePage = 0; S.settings.baseDone = false; } // actualizar desde cero
+  BaseDL.start();
+};
 $('#btnBackup').onclick = backup;
 $('#btnRestore').onclick = () => $('#fileRestore').click();
 $('#fileRestore').onchange = (e) => { const f = e.target.files[0]; if (f) restore(f); e.target.value = ''; };

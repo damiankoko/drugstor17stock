@@ -1,5 +1,5 @@
 // Service worker: cachea la app para que funcione sin conexión (modo web/PWA)
-const CACHE = 'pedidoscan-v1';
+const CACHE = 'pedidoscan-v2';
 const ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'vendor/zxing.min.js', 'vendor/jspdf.min.js', 'vendor/autotable.min.js', 'vendor/xlsx.min.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())));
